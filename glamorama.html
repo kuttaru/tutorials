@@ -1,0 +1,800 @@
+<!DOCTYPE html>
+<html lang="en" ng-app="catalogueApp">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Professional Product Catalogue Generator</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Montserrat:wght@500;600;700;800&display=swap" rel="stylesheet">
+    <!-- AngularJS -->
+    <script src="https://ajax.googleapis.com/ajax/libs/angularjs/1.8.2/angular.min.js"></script>
+    <!-- jsPDF library for native vector text & clickable link PDF generation -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        heading: ['Montserrat', 'sans-serif'],
+                    },
+                    colors: {
+                        brand: {
+                            50: '#f4f6f8',
+                            100: '#e5e9f0',
+                            500: '#1e293b',
+                            600: '#0f172a',
+                            700: '#030712',
+                            accent: '#2563eb'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Exact A4 dimensions ratio for visual fidelity in rendering */
+        .a4-page {
+            width: 794px;
+            height: 1123px;
+            background: #ffffff;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
+            margin: 0 auto 30px auto;
+            position: relative;
+            box-sizing: border-box;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            overflow: hidden;
+            background-color: #fff;
+        }
+
+        /* Screen Preview Responsive Scaler */
+        .page-scale-wrapper {
+            transform-origin: top center;
+        }
+
+        /* Custom scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+
+        /* Print styles guard */
+        @media print {
+            body * {
+                visibility: hidden;
+            }
+            #preview-pages-wrapper, #preview-pages-wrapper * {
+                visibility: visible;
+            }
+        }
+    </style>
+</head>
+<body ng-controller="CatalogueController as ctrl" class="bg-slate-100 min-h-screen text-slate-800 font-sans antialiased">
+
+    <!-- Header Navigation Bar -->
+    <header class="bg-slate-900 text-white sticky top-0 z-40 shadow-md">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+            <div class="flex items-center space-x-3">
+                <div class="bg-blue-600 p-2 rounded-lg text-white font-bold flex items-center justify-center">
+                    <i class="fa-solid fa-book-open text-lg"></i>
+                </div>
+                <div>
+                    <h1 class="font-heading font-bold text-lg tracking-tight leading-tight">Glamorama Catalog</h1>
+                    <p class="text-xs text-slate-400">PDF Catalogue Generator & Product Manager</p>
+                </div>
+            </div>
+
+            <!-- View Tabs Navigation -->
+            <div class="flex space-x-1 bg-slate-800 p-1 rounded-lg">
+                <button ng-click="ctrl.activeTab = 'preview'" 
+                        ng-class="{'bg-blue-600 text-white shadow': ctrl.activeTab === 'preview', 'text-slate-300 hover:text-white': ctrl.activeTab !== 'preview'}"
+                        class="px-4 py-1.5 rounded-md text-xs sm:text-sm font-medium transition duration-150 flex items-center gap-2">
+                    <i class="fa-solid fa-file-pdf"></i>
+                    <span>Catalogue Preview</span>
+                </button>
+                <button ng-click="ctrl.activeTab = 'dashboard'" 
+                        ng-class="{'bg-blue-600 text-white shadow': ctrl.activeTab === 'dashboard', 'text-slate-300 hover:text-white': ctrl.activeTab !== 'dashboard'}"
+                        class="px-4 py-1.5 rounded-md text-xs sm:text-sm font-medium transition duration-150 flex items-center gap-2">
+                    <i class="fa-solid fa-boxes-stacked"></i>
+                    <span>Manage Products ({{ctrl.products.length}})</span>
+                </button>
+            </div>
+
+            <!-- Action Export PDF Button 
+            <div class="flex items-center space-x-2">
+                <button ng-click="ctrl.downloadPDF()" 
+                        ng-disabled="ctrl.isGeneratingPDF || ctrl.products.length === 0"
+                        class="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white px-4 py-2 rounded-lg text-sm font-medium shadow transition flex items-center gap-2 cursor-pointer">
+                    <i class="fa-solid" ng-class="ctrl.isGeneratingPDF ? 'fa-spinner fa-spin' : 'fa-download'"></i>
+                    <span ng-bind="ctrl.isGeneratingPDF ? 'Generating PDF...' : 'Download PDF Catalogue'"></span>
+                </button>
+            </div> -->
+        </div>
+    </header>
+
+    <!-- Notification Toast Message -->
+    <div ng-if="ctrl.toast.show" 
+         class="fixed bottom-5 right-5 z-50 bg-slate-900 text-white px-5 py-3 rounded-xl shadow-2xl flex items-center space-x-3 border-l-4"
+         ng-class="{'border-emerald-500': ctrl.toast.type === 'success', 'border-amber-500': ctrl.toast.type === 'warning', 'border-rose-500': ctrl.toast.type === 'error'}">
+        <i class="fa-solid" ng-class="{'fa-check-circle text-emerald-400': ctrl.toast.type === 'success', 'fa-exclamation-triangle text-amber-400': ctrl.toast.type === 'warning', 'fa-times-circle text-rose-400': ctrl.toast.type === 'error'}"></i>
+        <span class="text-sm font-medium" ng-bind="ctrl.toast.message"></span>
+    </div>
+
+    <!-- MAIN CONTENT CONTAINER -->
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+
+        <!-- TAB 1: CATALOGUE PDF PREVIEW & EXPORT VIEW -->
+        <div ng-show="ctrl.activeTab === 'preview'" class="space-y-6">
+            <!-- Control Toolbar -->
+            <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200 flex flex-wrap items-center justify-between gap-4">
+                <div>
+                    <h2 class="text-base font-bold text-slate-800 font-heading">Catalogue Layout Preview (A4 Format)</h2>
+                    <p class="text-xs text-slate-500">Live rendering matching exact reference design layout (2 items per page with clear specs).</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-3">
+                    <button ng-click="ctrl.resetToSampleData()" class="px-3 py-1.5 text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium rounded-lg transition border border-slate-300">
+                        <i class="fa-solid fa-rotate-left mr-1"></i> Reset Sample Products
+                    </button>
+                    <div class="flex items-center space-x-2 bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-200 text-xs text-slate-600">
+                        <span>Total Pages: <strong class="text-slate-900" ng-bind="ctrl.pageChunks.length"></strong></span>
+                    </div>
+                    <button ng-click="ctrl.downloadPDF()" 
+                            class="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 rounded-lg text-sm font-semibold shadow-md transition flex items-center gap-2">
+                        <i class="fa-solid fa-file-arrow-down"></i>
+                        <span>Download PDF</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Empty State -->
+            <div ng-if="ctrl.products.length === 0" class="bg-white rounded-2xl p-12 text-center border border-dashed border-slate-300 max-w-lg mx-auto my-10">
+                <i class="fa-solid fa-folder-open text-5xl text-slate-300 mb-4"></i>
+                <h3 class="text-lg font-bold text-slate-700 mb-1">No Products in Catalogue</h3>
+                <p class="text-slate-500 text-sm mb-6">Add products manually or reset to reference sample data to view the catalogue layout.</p>
+                <button ng-click="ctrl.resetToSampleData()" class="bg-blue-600 text-white px-5 py-2.5 rounded-lg text-sm font-medium hover:bg-blue-700 transition">
+                    Load Reference Sample Data
+                </button>
+            </div>
+
+            <!-- Interactive Scrollable A4 Pages Preview Container -->
+            <div id="preview-pages-wrapper" ng-if="ctrl.products.length > 0" class="overflow-x-auto pb-10 flex flex-col items-center">
+                
+                <!-- Rendered Page Chunks Loop (2 Items per A4 Page) -->
+                <div ng-repeat="pageChunk in ctrl.pageChunks track by $index" class="a4-page shadow-2xl rounded-none relative border border-slate-200 my-4" id="preview-page-{{$index}}">
+                    
+                    <!-- Page Body Content (Holds 2 Product Items Max) -->
+                    <div class="p-10 flex-1 flex flex-col justify-center gap-8 bg-white">
+                        <div ng-repeat="product in pageChunk track by product.id" class="flex flex-col">
+                            
+                            <!-- EXACT REFERENCE LAYOUT ITEM -->
+                            <div class="grid grid-cols-12 gap-6 items-start">
+                                
+                                <!-- Left Column: Product Image (~40% width / 5 cols) -->
+                                <div class="col-span-5 flex justify-center items-center bg-slate-50 border border-slate-100 overflow-hidden rounded-sm" style="height: 420px;">
+                                    <img ng-src="{{product.imageUrl}}" 
+                                         alt="{{product.title}}" 
+                                         class="w-full h-full object-cover object-center"
+                                         onerror="this.src='https://placehold.co/400x550/f8fafc/64748b?text=Product+Image'">
+                                </div>
+
+                                <!-- Right Column: Structured Apparel Specifications (~60% width / 7 cols) -->
+                                <div class="col-span-7 flex flex-col justify-between py-1 text-slate-800">
+                                    <div>
+                                        <!-- Product Title -->
+                                        <h2 class="font-heading font-bold text-2xl text-slate-900 tracking-tight leading-tight mb-1" ng-bind="product.title"></h2>
+                                        
+                                        <!-- Product ID Tag -->
+                                        <div class="text-xs text-slate-500 font-mono mb-2">
+                                            ID: <span class="font-semibold text-slate-700" ng-bind="product.productId || product.id"></span>
+                                        </div>
+
+                                        <!-- Price Badge -->
+                                        <div class="text-2xl font-bold text-slate-900 font-heading mb-4">
+                                            ₹{{product.price | number:2}}
+                                        </div>
+
+                                        <!-- Specifications Key-Value List -->
+                                        <div class="space-y-1 text-xs text-slate-700 leading-relaxed font-sans mb-5">
+                                            <div ng-if="product.color"><strong class="font-semibold text-slate-900">Color:</strong> {{product.color}}</div>
+                                            <div ng-if="product.fabric"><strong class="font-semibold text-slate-900">Fabric:</strong> {{product.fabric}}</div>
+                                            <div ng-if="product.pattern"><strong class="font-semibold text-slate-900">Pattern:</strong> {{product.pattern}}</div>
+                                            <div ng-if="product.sleeves"><strong class="font-semibold text-slate-900">Sleeves:</strong> {{product.sleeves}}</div>
+                                            <div ng-if="product.care"><strong class="font-semibold text-slate-900">Care:</strong> {{product.care}}</div>
+                                        </div>
+
+                                        <!-- WhatsApp Enquiry Button -->
+                                        <div class="mt-3">
+                                            <a ng-href="{{ctrl.getWhatsAppUrl(product)}}" 
+                                               target="_blank" 
+                                               rel="noopener noreferrer"
+                                               class="inline-flex items-center gap-2 bg-[#25D366] hover:bg-[#1ebe5d] text-white text-xs font-semibold px-4 py-2 rounded-lg shadow-sm transition">
+                                                <i class="fa-brands fa-whatsapp text-base"></i>
+                                                <span>Enquiry via WhatsApp</span>
+                                            </a>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Divider line matching image reference -->
+                        <div ng-if="!$last" style="width: 100%; height: 1px; background-color: #475569; margin: 24px 0;"></div>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+
+        <!-- TAB 2: MANAGE PRODUCTS CRUD VIEW -->
+        <div ng-show="ctrl.activeTab === 'dashboard'" class="space-y-6">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                <!-- Add / Edit Product Form -->
+                <div class="lg:col-span-5 bg-white p-6 rounded-xl shadow-sm border border-slate-200 h-fit">
+                    <h2 class="text-base font-bold text-slate-800 font-heading mb-4">
+                        <i class="fa-solid" ng-class="ctrl.editingProduct ? 'fa-pen-to-square text-blue-600' : 'fa-plus-circle text-emerald-600'"></i>
+                        <span ng-bind="ctrl.editingProduct ? 'Edit Product' : 'Add New Product'"></span>
+                    </h2>
+                    <form ng-submit="ctrl.saveProduct()" class="space-y-4">
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 mb-1">Product Name *</label>
+                            <input type="text" ng-model="ctrl.form.title" required placeholder="e.g., Women's Floral Slip Dress"
+                                   class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        </div>
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-700 mb-1">Product ID / SKU</label>
+                                <input type="text" ng-model="ctrl.form.productId" placeholder="e.g., SK-1005"
+                                       class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-700 mb-1">Price (₹) *</label>
+                                <input type="number" step="0.01" ng-model="ctrl.form.price" required placeholder="949.00"
+                                       class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 mb-1">Product Image URL or Upload</label>
+                            <input type="text" ng-model="ctrl.form.imageUrl" placeholder="https://..."
+                                   class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 mb-2">
+                            <input type="file" accept="image/*" custom-file-input="ctrl.handleFileUpload(file)"
+                                   class="block w-full text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100">
+                        </div>
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-700 mb-1">Color</label>
+                                <input type="text" ng-model="ctrl.form.color" placeholder="Off-white / Cream base"
+                                       class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-700 mb-1">Sleeves</label>
+                                <input type="text" ng-model="ctrl.form.sleeves" placeholder="Sleeveless"
+                                       class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 mb-1">Fabric</label>
+                            <input type="text" ng-model="ctrl.form.fabric" placeholder="Lightweight satin-blend"
+                                   class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 mb-1">Pattern</label>
+                            <input type="text" ng-model="ctrl.form.pattern" placeholder="Vertical floral print"
+                                   class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 mb-1">Care Instructions</label>
+                            <input type="text" ng-model="ctrl.form.care" placeholder="Gentle wash recommended"
+                                   class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        </div>
+                        <div class="flex items-center gap-2 pt-2">
+                            <button type="submit" class="flex-1 bg-blue-600 hover:bg-blue-700 text-white py-2 px-4 rounded-lg text-sm font-semibold transition">
+                                <span ng-bind="ctrl.editingProduct ? 'Update Product' : 'Save Product'"></span>
+                            </button>
+                            <button type="button" ng-if="ctrl.editingProduct" ng-click="ctrl.cancelEdit()"
+                                    class="bg-slate-200 hover:bg-slate-300 text-slate-700 py-2 px-4 rounded-lg text-sm font-medium transition">
+                                Cancel
+                            </button>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- Saved Products List -->
+                <div class="lg:col-span-7 bg-white p-6 rounded-xl shadow-sm border border-slate-200">
+                    <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+                        <h2 class="text-base font-bold text-slate-800 font-heading">Saved Catalogue Products ({{ctrl.products.length}})</h2>
+                        <input type="text" ng-model="ctrl.searchQuery" placeholder="Search by name or SKU..."
+                               class="px-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 w-56">
+                    </div>
+                    <div class="space-y-3">
+                        <div ng-repeat="product in ctrl.products | filter:ctrl.searchQuery track by product.id"
+                             class="flex items-center justify-between p-3 border border-slate-200 rounded-xl hover:bg-slate-50 transition gap-4">
+                            <div class="flex items-center gap-3 min-w-0">
+                                <img ng-src="{{product.imageUrl}}" alt="{{product.title}}"
+                                     class="w-14 h-16 object-cover rounded-lg border border-slate-200 flex-shrink-0"
+                                     onerror="this.src='https://placehold.co/100x120/f8fafc/64748b?text=IMG'">
+                                <div class="min-w-0">
+                                    <div class="text-xs font-mono text-slate-500" ng-bind="product.productId || product.id"></div>
+                                    <h3 class="text-sm font-bold text-slate-900 truncate" ng-bind="product.title"></h3>
+                                    <div class="text-sm font-semibold text-emerald-700">₹{{product.price | number:2}}</div>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-2 flex-shrink-0">
+                                <button ng-click="ctrl.editProduct(product)" class="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition" title="Edit">
+                                    <i class="fa-solid fa-pen"></i>
+                                </button>
+                                <button ng-click="ctrl.deleteProduct(product.id)" class="p-2 text-rose-600 hover:bg-rose-50 rounded-lg transition" title="Delete">
+                                    <i class="fa-solid fa-trash"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- AngularJS Script Logic -->
+    <script>
+        var app = angular.module('catalogueApp', []);
+
+        // Directive to handle custom file uploads into Base64 strings
+        app.directive('customFileInput', ['$parse', function ($parse) {
+            return {
+                restrict: 'A',
+                link: function (scope, element, attrs) {
+                    var fn = $parse(attrs.customFileInput);
+                    element.bind('change', function () {
+                        var file = element[0].files[0];
+                        if (file) {
+                            var reader = new FileReader();
+                            reader.onload = function (e) {
+                                scope.$apply(function () {
+                                    fn(scope, { file: e.target.result });
+                                });
+                            };
+                            reader.readAsDataURL(file);
+                        }
+                    });
+                }
+            };
+        }]);
+
+        app.controller('CatalogueController', ['$scope', '$timeout', function($scope, $timeout) {
+            var vm = this;
+
+            // Application State
+            vm.activeTab = 'preview'; // 'preview' or 'dashboard'
+            vm.searchQuery = '';
+            vm.isGeneratingPDF = false;
+            vm.editingProduct = null;
+            vm.products = [];
+            vm.pageChunks = [];
+
+            vm.toast = {
+                show: false,
+                message: '',
+                type: 'success'
+            };
+
+            // Form model
+            vm.form = {
+                title: '',
+                productId: '',
+                price: null,
+                imageUrl: '',
+                color: '',
+                fabric: '',
+                pattern: '',
+                sleeves: '',
+                care: ''
+            };
+
+            // Default reference data matching image exactly
+            var referenceSampleProducts = [
+                {
+                    id: 'prod_1',
+                    productId: 'SK-1001',
+                    title: "Women’s Floral Slip Dress",
+                    price: 949.00,
+                    imageUrl: "https://images.unsplash.com/photo-1572804013309-59a88b7e92f1?auto=format&fit=crop&q=80&w=800",
+                    color: "Off-white / Cream base",
+                    fabric: "Lightweight satin-blend or soft synthetic fabric with slight sheen",
+                    pattern: "Vertical floral print (minimal line-art style) with subtle dotted texture",
+                    sleeves: "Sleeveless",
+                    care: "Gentle wash recommended to maintain fabric softness and print quality"
+                },
+                {
+                    id: 'prod_2',
+                    productId: 'SK-1002',
+                    title: "Women’s Floral Slip Dress",
+                    price: 949.00,
+                    imageUrl: "https://images.unsplash.com/photo-1572804013309-59a88b7e92f1?auto=format&fit=crop&q=80&w=800",
+                    color: "Off-white / Cream base",
+                    fabric: "Lightweight satin-blend or soft synthetic fabric with slight sheen",
+                    pattern: "Vertical floral print (minimal line-art style) with subtle dotted texture",
+                    sleeves: "Sleeveless",
+                    care: "Gentle wash recommended to maintain fabric softness and print quality"
+                },
+                {
+                    id: 'prod_3',
+                    productId: 'SK-1003',
+                    title: "Classic Minimalist Linen Sundress",
+                    price: 1299.00,
+                    imageUrl: "https://images.unsplash.com/photo-1515372039744-b8f02a3ae446?auto=format&fit=crop&q=80&w=800",
+                    color: "Soft Sage Green",
+                    fabric: "100% Pure Organic Breathable Linen",
+                    pattern: "Solid minimalist matte finish",
+                    sleeves: "Sleeveless",
+                    care: "Machine wash cold with like colors"
+                },
+                {
+                    id: 'prod_4',
+                    productId: 'SK-1004',
+                    title: "Boho Tiered Maxi Dress",
+                    price: 1499.00,
+                    imageUrl: "https://images.unsplash.com/photo-1496747611176-843222e1e57c?auto=format&fit=crop&q=80&w=800",
+                    color: "Terracotta & White",
+                    fabric: "Soft Rayon Crepe",
+                    pattern: "Hand block-printed geometric motif",
+                    sleeves: "Sleeveless",
+                    care: "Hand wash separately in cold water"
+                }
+            ];
+
+            // LocalStorage Data Management & Chunk Computing
+            vm.loadProducts = function() {
+                try {
+                    var stored = localStorage.getItem('catalogue_products_v2');
+                    if (stored) {
+                        vm.products = JSON.parse(stored);
+                    } else {
+                        vm.products = angular.copy(referenceSampleProducts);
+                        vm.saveProducts();
+                    }
+                } catch (e) {
+                    console.error("LocalStorage load error:", e);
+                    vm.products = angular.copy(referenceSampleProducts);
+                }
+                vm.updatePageChunks();
+            };
+
+            vm.saveProducts = function() {
+                try {
+                    localStorage.setItem('catalogue_products_v2', JSON.stringify(vm.products));
+                } catch (e) {
+                    console.error("LocalStorage save error:", e);
+                }
+                vm.updatePageChunks();
+            };
+
+            // Updates the paginated chunks array (max 2 items per A4 page to prevent blank/overflow pages)
+            vm.updatePageChunks = function() {
+                var chunks = [];
+                var chunkSize = 2;
+                for (var i = 0; i < vm.products.length; i += chunkSize) {
+                    chunks.push(vm.products.slice(i, i + chunkSize));
+                }
+                vm.pageChunks = chunks;
+            };
+
+            // Reset data to reference sample items
+            vm.resetToSampleData = function() {
+                vm.products = angular.copy(referenceSampleProducts);
+                vm.saveProducts();
+                vm.resetForm();
+                vm.showToast("Catalogue reset to reference sample data.", "success");
+            };
+
+            // File upload handler
+            vm.handleFileUpload = function(base64Data) {
+                vm.form.imageUrl = base64Data;
+                $scope.$apply();
+            };
+
+            // Product CRUD Operations
+            vm.saveProduct = function() {
+                if (!vm.form.title || !vm.form.price) {
+                    vm.showToast("Please fill in all required fields (*)", "warning");
+                    return;
+                }
+
+                if (vm.editingProduct) {
+                    // Update existing
+                    var idx = vm.products.findIndex(function(p) { return p.id === vm.editingProduct.id; });
+                    if (idx !== -1) {
+                        vm.products[idx] = angular.copy(vm.form);
+                        vm.products[idx].id = vm.editingProduct.id;
+                        vm.showToast("Product updated successfully!", "success");
+                    }
+                } else {
+                    // Create new product item
+                    var newProduct = angular.copy(vm.form);
+                    newProduct.id = 'prod_' + new Date().getTime();
+                    if (!newProduct.productId) {
+                        newProduct.productId = 'SK-' + Math.floor(1000 + Math.random() * 9000);
+                    }
+                    if (!newProduct.imageUrl) {
+                        newProduct.imageUrl = 'https://images.unsplash.com/photo-1572804013309-59a88b7e92f1?auto=format&fit=crop&q=80&w=800';
+                    }
+                    vm.products.unshift(newProduct);
+                    vm.showToast("New product added to catalogue!", "success");
+                }
+
+                vm.saveProducts();
+                vm.resetForm();
+            };
+
+            vm.editProduct = function(product) {
+                vm.editingProduct = product;
+                vm.form = angular.copy(product);
+                vm.activeTab = 'dashboard';
+                // Scroll form into view
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            };
+
+            vm.cancelEdit = function() {
+                vm.resetForm();
+            };
+
+            vm.deleteProduct = function(id) {
+                if (confirm("Are you sure you want to delete this item from the catalogue?")) {
+                    vm.products = vm.products.filter(function(p) { return p.id !== id; });
+                    vm.saveProducts();
+                    if (vm.editingProduct && vm.editingProduct.id === id) {
+                        vm.resetForm();
+                    }
+                    vm.showToast("Product deleted from catalogue.", "warning");
+                }
+            };
+
+            vm.resetForm = function() {
+                vm.editingProduct = null;
+                vm.form = {
+                    title: '',
+                    productId: '',
+                    price: null,
+                    imageUrl: '',
+                    color: '',
+                    fabric: '',
+                    pattern: '',
+                    sleeves: '',
+                    care: ''
+                };
+            };
+
+            // Notification toast launcher
+            vm.showToast = function(msg, type) {
+                vm.toast.message = msg;
+                vm.toast.type = type || 'success';
+                vm.toast.show = true;
+                $timeout(function() {
+                    vm.toast.show = false;
+                }, 3000);
+            };
+
+            // Generate URL-encoded WhatsApp Click-to-Chat link with Product SKU
+            vm.getWhatsAppUrl = function(product) {
+                var sku = product.productId || product.id || '';
+                var message = "Hi, I'm interested in this product. Please share more details.\nProduct Id: " + sku;
+                return "https://wa.me/9526808323?text=" + encodeURIComponent(message);
+            };
+
+            // Helper: Convert image URL or DataURL to JPEG Base64 for jsPDF embedding
+            function loadImageAsDataUrl(url) {
+                return new Promise(function(resolve) {
+                    if (!url) {
+                        resolve(null);
+                        return;
+                    }
+                    if (url.indexOf('data:image/') === 0) {
+                        resolve(url);
+                        return;
+                    }
+                    var img = new Image();
+                    img.crossOrigin = 'Anonymous';
+                    img.onload = function() {
+                        try {
+                            var canvas = document.createElement('canvas');
+                            canvas.width = img.naturalWidth || 400;
+                            canvas.height = img.naturalHeight || 550;
+                            var ctx = canvas.getContext('2d');
+                            ctx.fillStyle = '#ffffff';
+                            ctx.fillRect(0, 0, canvas.width, canvas.height);
+                            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                            resolve(canvas.toDataURL('image/jpeg', 0.92));
+                        } catch (e) {
+                            resolve(null);
+                        }
+                    };
+                    img.onerror = function() {
+                        resolve(null);
+                    };
+                    img.src = url;
+                });
+            }
+
+            // Native Vector Text & Selectable Content PDF Generation Routine
+            vm.downloadPDF = function() {
+                if (vm.products.length === 0) {
+                    vm.showToast("Catalogue is empty. Add products first.", "warning");
+                    return;
+                }
+
+                vm.isGeneratingPDF = true;
+                vm.showToast("Generating selectable text PDF...", "success");
+
+                var imagePromises = vm.products.map(function(p) {
+                    return loadImageAsDataUrl(p.imageUrl);
+                });
+
+                Promise.all(imagePromises).then(function(imageDataList) {
+                    var jsPDF = window.jspdf.jsPDF;
+                    var doc = new jsPDF({
+                        orientation: 'portrait',
+                        unit: 'mm',
+                        format: 'a4'
+                    });
+
+                    var pageWidth = 210;
+                    var pageHeight = 297;
+                    var marginX = 14;
+                    var imgWidth = 76;
+                    var imgHeight = 108;
+                    var textStartX = marginX + imgWidth + 8;
+                    var textMaxWidth = pageWidth - textStartX - marginX;
+
+                    // Slot Y offsets so 2 items are balanced vertically on each A4 page
+                    var slotTopOffsets = [22, 162];
+
+                    for (var i = 0; i < vm.products.length; i++) {
+                        if (i > 0 && i % 2 === 0) {
+                            doc.addPage();
+                        }
+
+                        var slotIndex = i % 2;
+                        var startY = slotTopOffsets[slotIndex];
+                        var product = vm.products[i];
+                        var imgData = imageDataList[i];
+
+                        // Draw subtle border & product image on the left
+                        doc.setDrawColor(226, 232, 240);
+                        doc.setFillColor(248, 250, 252);
+                        doc.rect(marginX, startY, imgWidth, imgHeight, 'FD');
+
+                        if (imgData) {
+                            doc.addImage(imgData, 'JPEG', marginX, startY, imgWidth, imgHeight, undefined, 'FAST');
+                        } else {
+                            doc.setFont('helvetica', 'normal');
+                            doc.setFontSize(10);
+                            doc.setTextColor(100, 116, 139);
+                            doc.text('Product Image', marginX + imgWidth / 2, startY + imgHeight / 2, { align: 'center' });
+                        }
+
+                        // Right Column: Native Selectable Vector Text
+                        var cursorY = startY + 6;
+
+                        // Product Title
+                        doc.setFont('helvetica', 'bold');
+                        doc.setFontSize(16);
+                        doc.setTextColor(15, 23, 42);
+                        var titleLines = doc.splitTextToSize(product.title || '', textMaxWidth);
+                        doc.text(titleLines, textStartX, cursorY);
+                        cursorY += (titleLines.length * 6.5) + 1;
+
+                        // Product ID / SKU
+                        var sku = product.productId || product.id || '';
+                        doc.setFont('courier', 'bold');
+                        doc.setFontSize(9.5);
+                        doc.setTextColor(71, 85, 105);
+                        doc.text('ID: ' + sku, textStartX, cursorY);
+                        cursorY += 7.5;
+
+                        // Price (using Rs. for clean standard PDF font glyph support)
+                        var formattedPrice = 'Rs. ' + Number(product.price || 0).toLocaleString('en-IN', {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2
+                        });
+                        doc.setFont('helvetica', 'bold');
+                        doc.setFontSize(15);
+                        doc.setTextColor(15, 23, 42);
+                        doc.text(formattedPrice, textStartX, cursorY);
+                        cursorY += 8.5;
+
+                        // Specifications List (Bold Label + Regular Value)
+                        var specs = [
+                            { label: 'Color: ', value: product.color },
+                            { label: 'Fabric: ', value: product.fabric },
+                            { label: 'Pattern: ', value: product.pattern },
+                            { label: 'Sleeves: ', value: product.sleeves },
+                            { label: 'Care: ', value: product.care }
+                        ];
+
+                        doc.setFontSize(9.5);
+                        specs.forEach(function(spec) {
+                            if (spec.value) {
+                                var fullLine = spec.label + spec.value;
+                                var wrappedLines = doc.splitTextToSize(fullLine, textMaxWidth);
+
+                                // Render bold key on the first line
+                                doc.setFont('helvetica', 'bold');
+                                doc.setTextColor(15, 23, 42);
+                                doc.text(spec.label, textStartX, cursorY);
+
+                                var labelWidth = doc.getTextWidth(spec.label);
+                                var firstLineRemainder = wrappedLines[0].substring(spec.label.length);
+
+                                doc.setFont('helvetica', 'normal');
+                                doc.setTextColor(51, 65, 85);
+                                doc.text(firstLineRemainder, textStartX + labelWidth, cursorY);
+                                cursorY += 4.8;
+
+                                for (var l = 1; l < wrappedLines.length; l++) {
+                                    doc.text(wrappedLines[l], textStartX, cursorY);
+                                    cursorY += 4.8;
+                                }
+                                cursorY += 1.2;
+                            }
+                        });
+
+                        // WhatsApp Clickable CTA Button
+                        cursorY = Math.max(cursorY + 3, startY + imgHeight - 11);
+                        var btnWidth = 46;
+                        var btnHeight = 8.5;
+                        var waUrl = vm.getWhatsAppUrl(product);
+
+                        doc.setFillColor(37, 211, 102);
+                        doc.roundedRect(textStartX, cursorY, btnWidth, btnHeight, 2, 2, 'F');
+
+                        doc.setFont('helvetica', 'bold');
+                        doc.setFontSize(9);
+                        doc.setTextColor(255, 255, 255);
+                        doc.text('Enquiry via WhatsApp', textStartX + btnWidth / 2, cursorY + 5.6, { align: 'center' });
+
+                        // Native PDF URI Link annotation
+                        doc.link(textStartX, cursorY, btnWidth, btnHeight, { url: waUrl });
+
+                        // Horizontal divider line between the 2 items on the same page
+                        if (slotIndex === 0 && i + 1 < vm.products.length) {
+                            doc.setDrawColor(71, 85, 105);
+                            doc.setLineWidth(0.35);
+                            doc.line(marginX, 146, pageWidth - marginX, 146);
+                        }
+                    }
+
+                    doc.save('Product_Catalogue_' + new Date().toISOString().slice(0, 10) + '.pdf');
+
+                    $scope.$apply(function() {
+                        vm.isGeneratingPDF = false;
+                        vm.showToast("Selectable text PDF downloaded successfully!", "success");
+                    });
+                }).catch(function(err) {
+                    console.error("PDF generation error:", err);
+                    $scope.$apply(function() {
+                        vm.isGeneratingPDF = false;
+                        vm.showToast("Failed to generate PDF.", "error");
+                    });
+                });
+            };
+
+            // Initialize on start
+            vm.loadProducts();
+        }]);
+    </script>
+</body>
+</html>
